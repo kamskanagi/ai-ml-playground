@@ -1,11 +1,13 @@
-name: CI
+name: fab-alarm-triage-agent CI
 
+# Lives at the repo root because GitHub only runs workflows from .github/workflows/
+# there; a copy inside the project directory is silently ignored.
 on:
   push:
     branches: [main]
-    paths: ['fab-alarm-triage-agent/**']
+    paths: ['fab-alarm-triage-agent/**', '.github/workflows/fab-triage-ci.yml']
   pull_request:
-    paths: ['fab-alarm-triage-agent/**']
+    paths: ['fab-alarm-triage-agent/**', '.github/workflows/fab-triage-ci.yml']
 
 defaults:
   run:
@@ -35,13 +37,14 @@ jobs:
           echo "No .env files tracked."
 
       - name: No credential-shaped strings in tracked files
-        # Prefixes only, so this cannot itself leak anything. Exclusions: the .env
-        # template documents variable names with empty values, and this workflow
-        # contains the patterns themselves and would otherwise match itself.
+        # Prefixes only, so this cannot itself leak anything. The .env template is
+        # excluded because it documents variable names with empty values. This workflow
+        # contains the patterns too, but it sits outside the project directory that
+        # `git grep -- .` searches, so it cannot match itself.
         run: |
           hits=$(git grep -nIE \
             '(gsk_|sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|xox[baprs]-)[A-Za-z0-9_-]*' \
-            -- . ':!*.example' ':!*/node_modules/*' ':!.github/workflows/ci.yml' || true)
+            -- . ':!*.example' ':!*/node_modules/*' || true)
           if [ -n "$hits" ]; then
             echo "Possible credentials in tracked files:"
             echo "$hits" | cut -c1-120
