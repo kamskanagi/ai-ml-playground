@@ -12,7 +12,26 @@ def test_summarise_returns_shorter_text():
     assert isinstance(result, str)
     assert len(result) > 0
 
-from agent import format_history
+from agent import format_history, calculator
+
+def test_calculator_evaluates_arithmetic():
+    assert calculator.invoke("245 * 18 / 5") == "882.0"
+    assert calculator.invoke("-(2 + 3) ** 2 % 7") == "3"
+
+def test_calculator_accepts_quoted_input():
+    assert calculator.invoke('"2 + 2"') == "4"
+
+def test_calculator_rejects_code():
+    for expression in [
+        "__import__('os').system('echo pwned')",
+        "open('/etc/passwd').read()",
+        "(1).__class__",
+        "[x for x in range(3)]",
+    ]:
+        assert calculator.invoke(expression).startswith("Error:")
+
+def test_calculator_rejects_huge_exponents():
+    assert calculator.invoke("9 ** 9 ** 9").startswith("Error:")
 
 def test_format_history_empty():
     assert format_history([]) == ""

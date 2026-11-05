@@ -1,3 +1,5 @@
+import ast
+import operator
 import re
 from langchain_ollama import OllamaLLM
 from langchain.tools import tool
@@ -7,11 +9,43 @@ from duckduckgo_search import DDGS
 llm = OllamaLLM(model="phi3")
 
 # Step 2: Define tools
+
+# The calculator's input comes from the model, and web search results flow into the same
+# prompt, so it must never reach eval(). Only numbers and these operators are allowed.
+BINARY_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+MAX_EXPONENT = 100  # stops inputs like 9**9**9 from hanging the process
+
+def evaluate_arithmetic(node: ast.AST) -> int | float:
+    if isinstance(node, ast.Expression):
+        return evaluate_arithmetic(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY_OPS:
+        left = evaluate_arithmetic(node.left)
+        right = evaluate_arithmetic(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > MAX_EXPONENT:
+            raise ValueError(f"exponent larger than {MAX_EXPONENT}")
+        return BINARY_OPS[type(node.op)](left, right)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY_OPS:
+        return UNARY_OPS[type(node.op)](evaluate_arithmetic(node.operand))
+    raise ValueError(f"unsupported expression element: {type(node).__name__}")
+
 @tool
 def calculator(expression: str) -> str:
-    """Evaluates a basic math expression. Input should be a valid Python math expression."""
+    """Evaluates an arithmetic expression using numbers, parentheses and + - * / // % **."""
     try:
-        return str(eval(expression))
+        # Small models often wrap the input in quotes or backticks.
+        cleaned = expression.strip().strip("`'\"")
+        return str(evaluate_arithmetic(ast.parse(cleaned, mode="eval")))
     except Exception as e:
         return f"Error: {str(e)}"
 
@@ -45,7 +79,7 @@ tools = {
 REACT_PROMPT = """You are a helpful local AI assistant. Answer the user's question using the available tools.
 
 Available tools:
-- calculator: Evaluates a Python math expression (e.g. "245 * 18 / 5")
+- calculator: Evaluates an arithmetic expression with + - * / // % ** (e.g. "245 * 18 / 5")
 - web_search: Searches the web for current information (e.g. "latest Python release")
 - summarise: Summarises a long piece of text into a few sentences
 
