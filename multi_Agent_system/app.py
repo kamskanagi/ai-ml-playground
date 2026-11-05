@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 
 from langgraph.graph import StateGraph, END
@@ -11,6 +12,12 @@ llm = ChatGroq(model="llama-3.3-70b-versatile")
 
 LOG_DIR = "logs"
 os.makedirs(LOG_DIR, exist_ok=True)
+
+MAX_REVISIONS = 2
+
+# Matches a decision line such as "Decision: approve" or "**Decision:** Revise." whose
+# value is a single word. An echoed template line ("approve OR revise") does not match.
+DECISION_PATTERN = re.compile(r"^\W*decision\W*:\W*(\w+)\W*$", re.IGNORECASE | re.MULTILINE)
 
 logging.basicConfig(
     filename=os.path.join(LOG_DIR, "execution.log"),
@@ -26,6 +33,12 @@ def write_text_file(filename: str, content: str):
     filepath = os.path.join(LOG_DIR, filename)
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(content)
+
+
+def parse_decision(raw_response: str) -> str:
+    """Return "approve" only for an explicit approve decision; anything else is "revise"."""
+    match = DECISION_PATTERN.search(raw_response)
+    return "approve" if match and match.group(1).lower() == "approve" else "revise"
 
 
 def planner_agent(state):
@@ -94,7 +107,7 @@ def reviewer_agent(state):
     """
     response = llm.invoke(prompt)
     raw_response = response.content if hasattr(response, "content") else str(response)
-    decision = "approve" if "approve" in raw_response.lower() else "revise"
+    decision = parse_decision(raw_response)
     reason_line = next((line for line in raw_response.splitlines() if line.lower().startswith("reason:")), "")
     reason = reason_line.replace("Reason:", "").strip() if reason_line else "No reason provided"
     state["review_decision"] = decision
@@ -109,9 +122,11 @@ def reviewer_agent(state):
 
 
 def review_router(state):
-    if state.get("review_decision") == "approve" or state.get("revision_count", 0) >= 2:
+    # Routers must not mutate state: LangGraph discards changes made here. The count
+    # comes from worker_calls, which worker_agent updates; the first call is not a revision.
+    revisions = state.get("worker_calls", 0) - 1
+    if state.get("review_decision") == "approve" or revisions >= MAX_REVISIONS:
         return "__end__"
-    state["revision_count"] = state.get("revision_count", 0) + 1
     return "worker_agent"
 
 
@@ -149,7 +164,6 @@ if __name__ == "__main__":
         "review_decision": "",
         "worker_calls": 0,
         "reviewer_calls": 0,
-        "revision_count": 0
     }
 
     result = app.invoke(initial_state)
