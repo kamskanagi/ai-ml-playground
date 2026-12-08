@@ -81,9 +81,14 @@ LLMs_from_scratch/
 ├── day02_pytorch_basics/
 ├── ...
 ├── day30_wrap_up/
+├── the-verdict.txt
 ├── requirements.txt
 └── README.md
 ```
+
+## Dataset
+
+`the-verdict.txt` is *The Verdict*, a public-domain short story by Edith Wharton (about 20k characters, 5,145 GPT-2 tokens). It's small enough to train on a laptop and is used for the tokenization, data loading and pretraining days.
 
 ## Getting Started
 
@@ -98,7 +103,7 @@ python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
 # Install dependencies
-pip install torch tiktoken numpy matplotlib pandas jupyter
+pip install -r requirements.txt
 ```
 
 Then open the notebooks:
